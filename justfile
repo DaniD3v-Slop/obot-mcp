@@ -15,7 +15,8 @@ container tag=image:
     podman build -t {{tag}} .
 
 # A local Obot without auth, its Docker daemon and the server at http://127.0.0.1:18100/mcp
-# with the token `test-token`. Requests need `Host: obot-mcp:8000` and `X-User-Id`.
+# with the token `test-token`. Requests need `Host: obot-mcp:8000`, `X-User-Id` and, to change
+# the catalog, `X-User-Role: ADMIN`.
 local: container
     podman network exists obot-mcp-local || podman network create obot-mcp-local
     podman start obot-mcp-local-dind 2>/dev/null || podman run -d --name obot-mcp-local-dind --privileged --network obot-mcp-local --network-alias docker -e DOCKER_TLS_CERTDIR= docker.io/library/docker:dind

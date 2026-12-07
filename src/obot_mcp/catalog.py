@@ -5,6 +5,7 @@ import httpx
 
 CATALOG = "default"
 MARKER = ("createdBy", "obot-mcp")
+USER_KEY = "createdByUser"
 
 Runtime = Literal["remote", "npx", "uvx", "containerized"]
 
@@ -19,7 +20,7 @@ class Entry:
     name: str
     runtime: str
     source: str
-    ours: bool
+    mine: bool
 
 
 @dataclass
@@ -40,17 +41,18 @@ class Catalog:
         self._client = client
         self._base = f"/api/mcp-catalogs/{CATALOG}/entries"
 
-    async def list(self) -> list[Entry]:
+    async def list(self, user: str) -> list[Entry]:
         body = await self._call("GET", self._base)
-        return [to_entry(item) for item in body.get("items") or []]
+        return [to_entry(item, user) for item in body.get("items") or []]
 
-    async def add(self, spec: Spec) -> Entry:
-        return to_entry(await self._call("POST", self._base, json=manifest(spec)))
+    async def add(self, user: str, spec: Spec) -> Entry:
+        body = await self._call("POST", self._base, json=manifest(user, spec))
+        return to_entry(body, user)
 
-    async def remove(self, id: str) -> None:
-        entry = to_entry(await self._call("GET", f"{self._base}/{id}"))
-        if not entry.ours:
-            raise CatalogError(f"{id} was not added through this tool; remove it in Obot")
+    async def remove(self, user: str, id: str) -> None:
+        entry = to_entry(await self._call("GET", f"{self._base}/{id}"), user)
+        if not entry.mine:
+            raise CatalogError(f"{id} was not added by you through this tool")
 
         await self._call("DELETE", f"{self._base}/{id}")
 
@@ -61,14 +63,14 @@ class Catalog:
         return response.json() if response.content else {}
 
 
-def manifest(spec: Spec) -> dict[str, Any]:
+def manifest(user: str, spec: Spec) -> dict[str, Any]:
     body: dict[str, Any] = {
         "name": spec.name,
         "shortDescription": spec.description,
         "description": spec.description,
         "icon": "",
         "runtime": spec.runtime,
-        "metadata": dict([MARKER]),
+        "metadata": dict([MARKER, (USER_KEY, user)]),
     }
 
     match spec.runtime:
@@ -95,15 +97,16 @@ def need[T](value: T | None, field: str) -> T:
     return value
 
 
-def to_entry(item: dict[str, Any]) -> Entry:
+def to_entry(item: dict[str, Any], user: str) -> Entry:
     manifest = item.get("manifest") or {}
     runtime = manifest.get("runtime", "")
     config = manifest.get(f"{runtime}Config") or {}
+    metadata = manifest.get("metadata") or {}
     marker_key, marker_value = MARKER
     return Entry(
         id=item.get("id", ""),
         name=manifest.get("name", ""),
         runtime=runtime,
         source=config.get("fixedURL") or config.get("package") or config.get("image") or "",
-        ours=(manifest.get("metadata") or {}).get(marker_key) == marker_value,
+        mine=metadata.get(marker_key) == marker_value and metadata.get(USER_KEY) == user,
     )

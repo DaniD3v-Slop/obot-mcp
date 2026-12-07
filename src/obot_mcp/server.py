@@ -1,4 +1,4 @@
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from .catalog import Catalog, CatalogError, Entry, Runtime, Spec
@@ -7,10 +7,12 @@ from .catalog import Catalog, CatalogError, Entry, Runtime, Spec
 def build(catalog: Catalog) -> MCPServer:
     mcp = MCPServer("obot")
 
-    @mcp.tool(description="List the MCP servers in Obot's catalog.")
-    async def list_servers() -> list[Entry]:
+    @mcp.tool(
+        description="List the MCP servers in Obot's catalog. `mine` marks the ones you added."
+    )
+    async def list_servers(ctx: Context) -> list[Entry]:
         try:
-            return await catalog.list()
+            return await catalog.list(user_id(ctx))
         except CatalogError as error:
             raise ToolError(str(error)) from None
 
@@ -22,6 +24,7 @@ def build(catalog: Catalog) -> MCPServer:
         ),
     )
     async def add_server(
+        ctx: Context,
         name: str,
         description: str,
         runtime: Runtime,
@@ -34,16 +37,23 @@ def build(catalog: Catalog) -> MCPServer:
     ) -> Entry:
         spec = Spec(name, description, runtime, url, package, image, port, path, args or [])
         try:
-            return await catalog.add(spec)
+            return await catalog.add(user_id(ctx), spec)
         except CatalogError as error:
             raise ToolError(str(error)) from None
 
-    @mcp.tool(description="Remove an MCP server this tool added to Obot's catalog.")
-    async def remove_server(id: str) -> str:
+    @mcp.tool(description="Remove an MCP server you added to Obot's catalog.")
+    async def remove_server(ctx: Context, id: str) -> str:
         try:
-            await catalog.remove(id)
+            await catalog.remove(user_id(ctx), id)
         except CatalogError as error:
             raise ToolError(str(error)) from None
         return f"removed {id}"
 
     return mcp
+
+
+def user_id(ctx: Context) -> str:
+    user = (ctx.headers or {}).get("x-user-id", "").strip()
+    if not user or user.startswith("{{"):
+        raise ToolError("the request has no X-User-Id header")
+    return user

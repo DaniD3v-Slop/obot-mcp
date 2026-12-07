@@ -39,7 +39,8 @@ async def serve() -> None:
         app = build(Catalog(client)).streamable_http_app(
             stateless_http=True,
             json_response=True,
-            transport_security=TransportSecuritySettings(allowed_hosts=["obot-mcp:8000"]),
+            # Obot connects through a published port, so the Host varies; the token guards access.
+            transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
         )
         server = uvicorn.Server(uvicorn.Config(RequireToken(app, token), host=host, port=int(port)))
         await server.serve()

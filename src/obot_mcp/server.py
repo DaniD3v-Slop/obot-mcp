@@ -1,7 +1,12 @@
+import csv
+
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from .catalog import Catalog, CatalogError, Entry, Runtime, Spec
+
+# Obot sends the caller's identity provider groups as one CSV record in X-Obot-IDP-Groups.
+ADMIN_GROUP = "obot-admin"
 
 
 def build(catalog: Catalog) -> MCPServer:
@@ -53,14 +58,15 @@ def build(catalog: Catalog) -> MCPServer:
 
 
 def user_id(ctx: Context) -> str:
-    user = (ctx.headers or {}).get("x-user-id", "").strip()
-    if not user or user.startswith("{{"):
-        raise ToolError("the request has no X-User-Id header")
+    user = (ctx.headers or {}).get("x-obot-user-id", "").strip()
+    if not user:
+        raise ToolError("the request has no X-Obot-User-Id header")
     return user
 
 
 def admin_id(ctx: Context) -> str:
     user = user_id(ctx)
-    if (ctx.headers or {}).get("x-user-role", "").strip() != "ADMIN":
-        raise ToolError("only LibreChat admins may change Obot's catalog")
+    groups = next(csv.reader([(ctx.headers or {}).get("x-obot-idp-groups", "")]), [])
+    if ADMIN_GROUP not in groups:
+        raise ToolError(f"only members of {ADMIN_GROUP} may change Obot's catalog")
     return user
